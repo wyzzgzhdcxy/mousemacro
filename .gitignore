@@ -1,8 +1,8 @@
 # --- Build artifacts ---------------------------------------------------------
 build/bin/
-build/windows/
-build/darwin/
-build/linux/
+bin/
+.task/
+build/darwin/icons.icns
 dist/
 *.exe
 *.app
@@ -11,6 +11,7 @@ dist/
 frontend/node_modules/
 frontend/dist/
 frontend/wailsjs/
+frontend/bindings/
 frontend/package.json.md5
 
 # --- Go ----------------------------------------------------------------------

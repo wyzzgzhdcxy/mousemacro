@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // ===== 共享类型 =====
@@ -191,25 +191,30 @@ func NewApp() *App {
 	return &App{}
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
-func (a *App) startup(ctx context.Context) {
+// ServiceStartup 在应用启动时被调用。context 保存下来供后续事件/对话框使用。
+func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.ctx = ctx
 	initLogFile()
 	// 挂载 F12 常驻热键(开始/停止执行切换)
 	runHotkeySetToggleFunc(func() { a.ToggleRunFromHotkey() })
 	runHotkeyStart()
+	return nil
 }
 
-// domReady 在前端 DOM 准备好后被调用,可用于在 UI 加载完成后做一次性初始化。
-func (a *App) domReady(ctx context.Context) {}
-
-// shutdown 在应用退出前调用。
-func (a *App) shutdown(ctx context.Context) {
+// ServiceShutdown 在应用退出前调用。
+func (a *App) ServiceShutdown() error {
 	runAbort.Set(true)
 	appRunning.Store(false)
 	runHotkeyStop()
 	closeLogFile()
+	return nil
+}
+
+// emitEvent 向前端推送事件；应用实例不存在时静默跳过。
+func emitEvent(name string, data ...any) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(name, data...)
+	}
 }
 
 // GetMousePos 返回当前鼠标在屏幕上的物理像素坐标。
@@ -278,7 +283,7 @@ func (a *App) RunSteps(steps []Step, loopCount int, intervalMs int, startDelayMs
 
 		emit := func(evt string, payload ...interface{}) {
 			if a.ctx != nil {
-				wruntime.EventsEmit(a.ctx, evt, payload...)
+				emitEvent(evt, payload...)
 			}
 			// 同步落盘到日志文件
 			if evt == EvtRunLog {
@@ -372,7 +377,7 @@ func (a *App) RunSteps(steps []Step, loopCount int, intervalMs int, startDelayMs
 func (a *App) Stop() {
 	runAbort.Set(true)
 	if a.ctx != nil {
-		wruntime.EventsEmit(a.ctx, EvtRunLog, "⏹ 用户点击停止")
+		emitEvent(EvtRunLog, "⏹ 用户点击停止")
 	}
 }
 
@@ -408,18 +413,18 @@ func (a *App) ToggleRunFromHotkey() {
 
 	if len(steps) == 0 {
 		if a.ctx != nil {
-			wruntime.EventsEmit(a.ctx, EvtRunLog, "✗ F12 热键:还没有可执行的步骤,请先在界面里 ▶ 开始执行 一次以缓存配置")
+			emitEvent(EvtRunLog, "✗ F12 热键:还没有可执行的步骤,请先在界面里 ▶ 开始执行 一次以缓存配置")
 		}
 		return
 	}
 	// F12 热键不走启动延迟(用户已经按了热键,不需要再等)
 	if _, err := a.RunSteps(steps, loopCount, intervalMs, 0, onceTypes); err != nil {
 		if a.ctx != nil {
-			wruntime.EventsEmit(a.ctx, EvtRunLog, fmt.Sprintf("✗ F12 热键启动失败: %v", err))
+			emitEvent(EvtRunLog, fmt.Sprintf("✗ F12 热键启动失败: %v", err))
 		}
 	} else {
 		if a.ctx != nil {
-			wruntime.EventsEmit(a.ctx, EvtRunLog, "⌨ F12 热键:开始执行")
+			emitEvent(EvtRunLog, "⌨ F12 热键:开始执行")
 		}
 	}
 }
@@ -485,18 +490,18 @@ func (a *App) StartRecord() (string, error) {
 	ctx := a.ctx
 	err := RecorderStart(ctx,
 		func(state string) {
-			wruntime.EventsEmit(ctx, EvtRecordState, state)
+			emitEvent(EvtRecordState, state)
 		},
 		func(line string) {
-			wruntime.EventsEmit(ctx, EvtRecordLog, line)
+			emitEvent(EvtRecordLog, line)
 			writeLogLine("[record] " + line)
 		},
 		func(steps []Step) {
 			if steps == nil {
-				wruntime.EventsEmit(ctx, EvtRecordComplete, []Step{})
+				emitEvent(EvtRecordComplete, []Step{})
 				return
 			}
-			wruntime.EventsEmit(ctx, EvtRecordComplete, steps)
+			emitEvent(EvtRecordComplete, steps)
 		},
 	)
 	if err != nil {
@@ -526,14 +531,14 @@ func (a *App) SaveSteps(steps []Step) (string, error) {
 	if len(steps) == 0 {
 		return "", errors.New("步骤列表为空,无法保存")
 	}
-	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
-		Title:           "保存宏脚本",
-		DefaultFilename: "macro.json",
-		Filters: []wruntime.FileFilter{
+	path, err := application.Get().Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:    "保存宏脚本",
+		Filename: "macro.json",
+		Filters: []application.FileFilter{
 			{DisplayName: "JSON 脚本 (*.json)", Pattern: "*.json"},
 			{DisplayName: "所有文件 (*.*)", Pattern: "*.*"},
 		},
-	})
+	}).PromptForSingleSelection()
 	if err != nil {
 		return "", fmt.Errorf("打开保存对话框失败: %w", err)
 	}
@@ -556,13 +561,13 @@ func (a *App) LoadSteps() ([]Step, error) {
 	if a.ctx == nil {
 		return nil, errors.New("前端尚未就绪")
 	}
-	path, err := wruntime.OpenFileDialog(a.ctx, wruntime.OpenDialogOptions{
+	path, err := application.Get().Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title: "导入宏脚本",
-		Filters: []wruntime.FileFilter{
+		Filters: []application.FileFilter{
 			{DisplayName: "JSON 脚本 (*.json)", Pattern: "*.json"},
 			{DisplayName: "所有文件 (*.*)", Pattern: "*.*"},
 		},
-	})
+	}).PromptForSingleSelection()
 	if err != nil {
 		return nil, fmt.Errorf("打开对话框失败: %w", err)
 	}

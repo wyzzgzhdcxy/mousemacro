@@ -2,43 +2,56 @@ package main
 
 import (
 	"embed"
+	"log"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed build/windows/icon.ico
+var appIcon []byte
+
 func main() {
 	app := NewApp()
 
-	err := wails.Run(&options.App{
-		Title:  "鼠标助手",
-		Width:  800,
-		Height: 720,
-		MinWidth:  700,
-		MinHeight: 560,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
+	// 共用 WebView2 用户数据目录（UDF）：和自研的其它 Wails 程序指向同一个
+	// 目录，各程序共用同一个浏览器进程，登录态也能互通。
+	udfPath, udfErr := EnsureSharedUserDataDir()
+	if udfErr != nil {
+		log.Printf("[ERROR] %v", udfErr)
+	}
+
+	wailsApp := application.New(application.Options{
+		Name: "鼠标助手",
+		Icon: appIcon,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
 		},
-		BackgroundColour: &options.RGBA{R: 15, G: 19, B: 32, A: 1},
-		OnStartup:        app.startup,
-		OnDomReady:       app.domReady,
-		OnShutdown:       app.shutdown,
-		Bind: []interface{}{
-			app,
+		Services: []application.Service{
+			application.NewService(app),
 		},
-		// Windows 特定选项:允许通过 Webview2 的 experimental framenwless 看起来更像原生
-		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
+		Windows: application.WindowsOptions{
+			// 共用 UDF：%APPDATA%\MySuiteSharedWebView
+			WebviewUserDataPath: udfPath,
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
 
-	if err != nil {
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "鼠标助手",
+		Width:            800,
+		Height:           720,
+		MinWidth:         700,
+		MinHeight:        560,
+		BackgroundColour: application.NewRGB(15, 19, 32),
+		URL:              "/",
+	})
+
+	if err := wailsApp.Run(); err != nil {
 		println("Error:", err.Error())
 	}
 }

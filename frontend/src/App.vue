@@ -1,18 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import {
-  GetMousePos,
-  RunSteps,
-  IsRunning,
-  StartRecord,
-  StopRecord,
-  RecorderState,
-  SaveSteps,
-  LoadSteps,
-  OpenLogFolder,
-  ListWindowTitles,
-} from '../wailsjs/go/main/App.js'
-import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime.js'
+import { App } from '../bindings/mouseassistant'
+import { Events } from '@wailsio/runtime'
 
 // ===== 步骤类型定义 =====
 const STEP_TYPES = [
@@ -62,7 +51,7 @@ let mousePosTimer = null
 const windowTitles = ref([])
 async function refreshWindowTitles() {
   try {
-    const list = await ListWindowTitles()
+    const list = await App.ListWindowTitles()
     windowTitles.value = Array.isArray(list) ? list : []
   } catch (e) {
     windowTitles.value = []
@@ -82,7 +71,7 @@ function startMousePosWatch() {
   stopMousePosWatch()
   const tick = async () => {
     try {
-      mousePos.value = await GetMousePos()
+      mousePos.value = await App.GetMousePos()
     } catch (e) { /* 忽略瞬时失败 */ }
   }
   tick() // 立即取一次,避免初始显示 0,0
@@ -144,7 +133,7 @@ const runSummaryLines = computed(() => {
 // 打开日志目录
 async function openLog() {
   try {
-    await OpenLogFolder()
+    await App.OpenLogFolder()
   } catch (e) {
     console.error('打开日志目录失败:', e)
   }
@@ -168,7 +157,7 @@ async function saveScript() {
     return
   }
   try {
-    const path = await SaveSteps(steps.value)
+    const path = await App.SaveSteps(steps.value)
     if (!path) {
       pushLog('已取消保存')
       return
@@ -181,7 +170,7 @@ async function saveScript() {
 
 async function loadScript() {
   try {
-    const loaded = await LoadSteps()
+    const loaded = await App.LoadSteps()
     if (!loaded || loaded.length === 0) {
       pushLog('已取消导入(或文件为空)')
       return
@@ -401,7 +390,7 @@ function typeBadge(t) { return TYPE_BADGE[t] || t }
 // ===== 坐标 =====
 async function captureCurrentPos() {
   try {
-    const pos = await GetMousePos()
+    const pos = await App.GetMousePos()
     draft.value.x = pos.x
     draft.value.y = pos.y
     pushLog(`⤵ 已捕获当前坐标 (${pos.x}, ${pos.y})`)
@@ -424,7 +413,7 @@ async function startRun() {
     pushLog(`▶ 启动: ${steps.value.length} 步 × ${loopCount.value} 次,启动延迟 ${startDelayMs.value} ms,循环间隔 ${intervalMs.value} ms`)
     progress.value = { loop: 0, totalLoop: loopCount.value, step: 0, totalStep: steps.value.length }
     isRunning.value = true
-    await RunSteps(
+    await App.RunSteps(
       steps.value,
       Number(loopCount.value),
       Number(intervalMs.value),
@@ -469,7 +458,7 @@ watch(currentStepIdx, (idx) => {
 async function toggleRecord() {
   if (recordState.value === 'idle') {
     try {
-      await StartRecord()
+      await App.StartRecord()
       pushLog('⏺ 录制器已启动,等待 F8')
     } catch (e) {
       pushLog(`✗ 启动录制失败: ${e}`)
@@ -477,7 +466,7 @@ async function toggleRecord() {
   } else {
     // armed 或 recording 都允许强制停止
     try {
-      await StopRecord()
+      await App.StopRecord()
       pushLog('⏹ 已发送停止录制信号')
     } catch (e) {
       pushLog(`✗ 停止录制失败: ${e}`)
@@ -552,18 +541,20 @@ watch(
 
 // ===== 事件订阅 =====
 function bindEvents() {
-  EventsOn('run:started', (info) => {
+  Events.On('run:started', (ev) => {
+    const info = ev.data
     isRunning.value = true
     progress.value = { loop: 0, totalLoop: info.loopCount, step: 0, totalStep: info.steps }
   })
-  EventsOn('run:progress', (p) => {
-    progress.value = p
+  Events.On('run:progress', (ev) => {
+    progress.value = ev.data
   })
-  EventsOn('run:completed', () => {
+  Events.On('run:completed', () => {
     isRunning.value = false
     pushLog('✅ 全部完成')
   })
-  EventsOn('run:stopped', (info) => {
+  Events.On('run:stopped', (ev) => {
+    const info = ev.data
     isRunning.value = false
     if (info?.reason === 'aborted') {
       pushLog(`⏹ 已中止 (${info.when || ''}${info.loop ? ' @ ' + info.loop + '次' : ''}${info.step ? ' / ' + info.step + '步' : ''})`)
@@ -572,21 +563,21 @@ function bindEvents() {
     }
   })
 
-  EventsOn('record:state', (state) => {
-    recordState.value = state || 'idle'
+  Events.On('record:state', (ev) => {
+    recordState.value = ev.data || 'idle'
   })
-  EventsOn('record:complete', (newSteps) => {
-    ingestRecordedSteps(newSteps)
+  Events.On('record:complete', (ev) => {
+    ingestRecordedSteps(ev.data)
   })
 }
 
 function unbindEvents() {
-  EventsOff('run:started')
-  EventsOff('run:progress')
-  EventsOff('run:completed')
-  EventsOff('run:stopped')
-  EventsOff('record:state')
-  EventsOff('record:complete')
+  Events.Off('run:started')
+  Events.Off('run:progress')
+  Events.Off('run:completed')
+  Events.Off('run:stopped')
+  Events.Off('record:state')
+  Events.Off('record:complete')
 }
 
 onMounted(async () => {
@@ -594,8 +585,8 @@ onMounted(async () => {
   bindEvents()
   if (showMousePos.value) startMousePosWatch()
   try {
-    isRunning.value = await IsRunning()
-    recordState.value = await RecorderState()
+    isRunning.value = await App.IsRunning()
+    recordState.value = await App.RecorderState()
   } catch (e) { /* ignore */ }
 })
 

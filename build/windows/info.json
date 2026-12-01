@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0000": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "wangchaojun",
+			"FileDescription": "鼠标助手：鼠标键盘宏录制与回放",
+			"LegalCopyright": "© 2026, wangchaojun",
+			"ProductName": "鼠标助手",
+			"Comments": "鼠标助手"
+		}
+	}
+}
