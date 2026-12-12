@@ -202,7 +202,7 @@ async function loadScript() {
 // UI 不再显示日志(日志写入文件,在设置弹层/日志按钮里能打开目录)。
 // 保留 pushLog 桩,所有调用点不用改;需要调试可在 console 看到。
 function pushLog(line) {
-  // 日志已由 Go 端写入 %APPDATA%/mousemacro/log.txt
+  // 日志已由 Go 端写入 D:\logs\mousemacro.log
   if (typeof console !== 'undefined') console.log('[mousemacro]', line)
 }
 

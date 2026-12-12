@@ -109,18 +109,17 @@ func sleepInterruptible(d time.Duration, abort *atomicBool) error {
 
 // ===== 日志文件 =====
 
+// logsDir 日志根目录：所有 wails_v3 项目的日志统一落在 D:\logs。
+func logsDir() string { return `D:\logs` }
+
 // initLogFile 启动时打开日志文件,追加写。
-// 路径: %APPDATA%/mouseassistant/log.txt (Windows)
+// 路径: D:\logs\mousemacro.log (Windows)
 func initLogFile() {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir, _ = os.Getwd() // 兜底:用当前目录
-	}
-	logDir := filepath.Join(dir, "mouseassistant")
+	logDir := logsDir()
 	if err := os.MkdirAll(logDir, 0755); err != nil {
 		return
 	}
-	logFilePath = filepath.Join(logDir, "log.txt")
+	logFilePath = filepath.Join(logDir, "mousemacro.log")
 	f, err := os.OpenFile(logFilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return
@@ -153,11 +152,7 @@ func getLogFilePath() string {
 	if logFilePath != "" {
 		return logFilePath
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "mouseassistant", "log.txt")
+	return filepath.Join(logsDir(), "mousemacro.log")
 }
 
 func openLogFolder() error {
